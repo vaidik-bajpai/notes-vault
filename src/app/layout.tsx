@@ -62,7 +62,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="h-full overflow-hidden font-sans bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <body className="h-full overflow-hidden font-sans bg-slate-100 dark:bg-black text-slate-900 dark:text-neutral-100">
         {children}
       </body>
     </html>

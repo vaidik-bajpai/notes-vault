@@ -2,6 +2,7 @@ const NON_EXTRACTED_PREFIXES = [
   "> **Processing slide deck",
   "> **Extracting notes from slide deck",
   "> **Extraction Failed:",
+  "> **Note Extraction Paused:",
   "> **Extraction Error",
   "> ⚠️",
   "> ⏳",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Note } from "@/types/database";
 import { QuizSource, SavedQuiz, shuffleQuizForAttempt } from "@/types/quiz";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -17,6 +17,9 @@ import {
 
 interface QuizPanelProps {
   note: Note;
+  quizzes: SavedQuiz[];
+  isLoadingQuizzes: boolean;
+  isRecoveringQuizzes: boolean;
 }
 
 type PanelView = "library" | "taking" | "review";
@@ -28,12 +31,12 @@ const SOURCE_LABELS: Record<QuizSource, string> = {
   both: "Note + Slide",
 };
 
-export function QuizPanel({ note }: QuizPanelProps) {
-  const [quizzes, setQuizzes] = useState<SavedQuiz[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Active attempt state
+export function QuizPanel({
+  note,
+  quizzes,
+  isLoadingQuizzes,
+  isRecoveringQuizzes,
+}: QuizPanelProps) {
   const [view, setView] = useState<PanelView>("library");
   const [quizMode, setQuizMode] = useState<QuizMode>("practice");
   const [sourceQuiz, setSourceQuiz] = useState<SavedQuiz | null>(null);
@@ -41,45 +44,6 @@ export function QuizPanel({ note }: QuizPanelProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [reviewFilter, setReviewFilter] = useState<"all" | "incorrect">("all");
-
-  // Fetch the 3 pre-generated quizzes for active note (and refresh when extraction finishes)
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchQuizzes() {
-      setLoadingList(true);
-      setErrorMsg(null);
-      setView("library");
-      setAttemptQuiz(null);
-      setSourceQuiz(null);
-
-      try {
-        const res = await fetch(`/api/quizzes?noteId=${encodeURIComponent(note.id)}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          throw new Error("Could not load quizzes");
-        }
-        const data = await res.json();
-        if (!cancelled) {
-          setQuizzes(Array.isArray(data.quizzes) ? data.quizzes : []);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setErrorMsg(err instanceof Error ? err.message : "Failed to load quizzes");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingList(false);
-        }
-      }
-    }
-
-    fetchQuizzes();
-    return () => {
-      cancelled = true;
-    };
-  }, [note.id, note.extraction_status]);
 
   const startAttempt = (quiz: SavedQuiz, shuffle: boolean) => {
     const prepared = shuffle ? shuffleQuizForAttempt(quiz) : quiz;
@@ -91,7 +55,6 @@ export function QuizPanel({ note }: QuizPanelProps) {
     setView("taking");
   };
 
-  // --- QUIZ RUNNER VIEW ---
   if (view === "taking" && attemptQuiz) {
     const questions = attemptQuiz.questions;
     const current = questions[currentIndex];
@@ -101,29 +64,29 @@ export function QuizPanel({ note }: QuizPanelProps) {
     const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100);
 
     return (
-      <div className="h-full flex flex-col bg-white dark:bg-slate-950 overflow-hidden">
-        <div className="h-12 border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900">
+      <div className="h-full flex flex-col bg-white dark:bg-black overflow-hidden">
+        <div className="h-12 border-b border-slate-200 dark:border-neutral-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-neutral-950">
           <div className="flex items-center space-x-3 overflow-hidden">
             <button
               onClick={() => setView("library")}
-              className="flex items-center space-x-1 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition"
+              className="flex items-center space-x-1 text-xs text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-neutral-100 transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Quizzes</span>
             </button>
-            <span className="text-slate-300 dark:text-slate-700">|</span>
-            <span className="font-serif text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+            <span className="text-slate-300 dark:text-neutral-800">|</span>
+            <span className="font-serif text-sm font-semibold text-slate-900 dark:text-neutral-100 truncate">
               {attemptQuiz.title}
             </span>
           </div>
 
           <div className="flex items-center space-x-2 shrink-0">
-            <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">
               {currentIndex + 1} / {questions.length}
             </span>
             <button
               onClick={() => sourceQuiz && startAttempt(sourceQuiz, true)}
-              className="flex items-center space-x-1 px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              className="flex items-center space-x-1 px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition"
               title="Reshuffle questions and options"
             >
               <Shuffle className="w-3 h-3" />
@@ -132,7 +95,7 @@ export function QuizPanel({ note }: QuizPanelProps) {
           </div>
         </div>
 
-        <div className="h-1 bg-slate-100 dark:bg-slate-900 shrink-0">
+        <div className="h-1 bg-slate-100 dark:bg-neutral-900 shrink-0">
           <div
             className="h-full bg-blue-600 dark:bg-blue-500 transition-all duration-200"
             style={{ width: `${progressPct}%` }}
@@ -141,15 +104,15 @@ export function QuizPanel({ note }: QuizPanelProps) {
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-2xl mx-auto space-y-6">
-            <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-500 dark:text-neutral-400">
               <div className="flex items-center space-x-2">
                 {current.topic && (
-                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium normal-case">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-300 font-medium normal-case">
                     {current.topic}
                   </span>
                 )}
                 {current.difficulty && (
-                  <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800">
+                  <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-800">
                     {current.difficulty}
                   </span>
                 )}
@@ -159,7 +122,7 @@ export function QuizPanel({ note }: QuizPanelProps) {
               </span>
             </div>
 
-            <div className="font-serif text-lg leading-relaxed text-slate-900 dark:text-slate-100 markdown-inline">
+            <div className="font-serif text-lg leading-relaxed text-slate-900 dark:text-neutral-100 markdown-inline">
               <MarkdownRenderer content={current.question} />
             </div>
 
@@ -171,7 +134,7 @@ export function QuizPanel({ note }: QuizPanelProps) {
                 const reveal = quizMode === "practice" && hasAnsweredCurrent;
 
                 let cardStyle =
-                  "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-blue-500";
+                  "border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 hover:border-blue-400 dark:hover:border-blue-500";
                 if (reveal) {
                   if (isCorrect) {
                     cardStyle =
@@ -181,7 +144,7 @@ export function QuizPanel({ note }: QuizPanelProps) {
                       "border-rose-500 bg-rose-50/70 dark:bg-rose-950/40 text-rose-950 dark:text-rose-100";
                   } else {
                     cardStyle =
-                      "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 opacity-60";
+                      "border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 opacity-60";
                   }
                 } else if (isSelected) {
                   cardStyle =
@@ -202,12 +165,12 @@ export function QuizPanel({ note }: QuizPanelProps) {
                       className={`font-mono text-xs font-semibold w-6 h-6 rounded-md flex items-center justify-center shrink-0 mt-0.5 ${
                         isSelected
                           ? "bg-blue-600 text-white"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                          : "bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-300"
                       }`}
                     >
                       {letter}
                     </span>
-                    <div className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-slate-200 markdown-inline">
+                    <div className="flex-1 text-sm leading-relaxed text-slate-800 dark:text-neutral-200 markdown-inline">
                       <MarkdownRenderer content={option} />
                     </div>
                     {reveal && isCorrect && (
@@ -222,18 +185,18 @@ export function QuizPanel({ note }: QuizPanelProps) {
             </div>
 
             {quizMode === "practice" && hasAnsweredCurrent && (
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 space-y-2">
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
                     Explanation
                   </p>
                   {current.sourceRef && (
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-300">
                       {current.sourceRef}
                     </span>
                   )}
                 </div>
-                <div className="text-sm text-slate-700 dark:text-slate-300 markdown-inline">
+                <div className="text-sm text-slate-700 dark:text-neutral-300 markdown-inline">
                   <MarkdownRenderer content={current.explanation} />
                 </div>
               </div>
@@ -241,12 +204,12 @@ export function QuizPanel({ note }: QuizPanelProps) {
           </div>
         </div>
 
-        <div className="h-14 border-t border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
+        <div className="h-14 border-t border-slate-200 dark:border-neutral-800 px-6 flex items-center justify-between shrink-0 bg-white dark:bg-neutral-950">
           <button
             type="button"
             disabled={currentIndex === 0}
             onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-            className="flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+            className="flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 disabled:opacity-40 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Previous</span>
@@ -280,7 +243,6 @@ export function QuizPanel({ note }: QuizPanelProps) {
     );
   }
 
-  // --- QUIZ REVIEW VIEW ---
   if (view === "review" && attemptQuiz) {
     const questions = attemptQuiz.questions;
     const correctCount = questions.reduce(
@@ -294,11 +256,11 @@ export function QuizPanel({ note }: QuizPanelProps) {
         : questions;
 
     return (
-      <div className="h-full flex flex-col bg-white dark:bg-slate-950 overflow-hidden">
-        <div className="h-12 border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900">
+      <div className="h-full flex flex-col bg-white dark:bg-black overflow-hidden">
+        <div className="h-12 border-b border-slate-200 dark:border-neutral-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-neutral-950">
           <button
             onClick={() => setView("library")}
-            className="flex items-center space-x-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition"
+            className="flex items-center space-x-1.5 text-xs text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-neutral-100 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Quizzes</span>
@@ -315,20 +277,20 @@ export function QuizPanel({ note }: QuizPanelProps) {
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-3xl mx-auto space-y-6">
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between">
+            <div className="p-5 rounded-2xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-xs uppercase tracking-wider text-slate-500 dark:text-neutral-400">
                   Assessment Summary
                 </p>
-                <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-neutral-100 mt-0.5">
                   {attemptQuiz.title}
                 </h2>
               </div>
               <div className="text-right">
-                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
+                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-neutral-100">
                   {correctCount} / {questions.length}
                 </p>
-                <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                <p className="font-mono text-xs text-slate-500 dark:text-neutral-400">
                   {pct}% accuracy
                 </p>
               </div>
@@ -339,8 +301,8 @@ export function QuizPanel({ note }: QuizPanelProps) {
                 onClick={() => setReviewFilter("all")}
                 className={`px-3 py-1.5 rounded-lg font-medium transition ${
                   reviewFilter === "all"
-                    ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    ? "bg-slate-900 dark:bg-neutral-100 text-white dark:text-black"
+                    : "bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-300"
                 }`}
               >
                 All ({questions.length})
@@ -349,8 +311,8 @@ export function QuizPanel({ note }: QuizPanelProps) {
                 onClick={() => setReviewFilter("incorrect")}
                 className={`px-3 py-1.5 rounded-lg font-medium transition ${
                   reviewFilter === "incorrect"
-                    ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    ? "bg-slate-900 dark:bg-neutral-100 text-white dark:text-black"
+                    : "bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-300"
                 }`}
               >
                 Incorrect / Skipped ({questions.length - correctCount})
@@ -364,11 +326,11 @@ export function QuizPanel({ note }: QuizPanelProps) {
                 return (
                   <div
                     key={q.id}
-                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-3"
+                    className="p-4 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="font-serif text-base font-medium text-slate-900 dark:text-slate-100 markdown-inline">
-                        <span className="font-mono text-xs text-slate-400 mr-2">
+                      <div className="font-serif text-base font-medium text-slate-900 dark:text-neutral-100 markdown-inline">
+                        <span className="font-mono text-xs text-slate-400 dark:text-neutral-500 mr-2">
                           Q{idx + 1}.
                         </span>
                         <MarkdownRenderer content={q.question} />
@@ -392,7 +354,7 @@ export function QuizPanel({ note }: QuizPanelProps) {
                                 ? "border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200"
                                 : isChosen
                                   ? "border-rose-500/50 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200"
-                                  : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                                  : "border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400"
                             }`}
                           >
                             <span className="font-mono font-semibold">
@@ -406,14 +368,14 @@ export function QuizPanel({ note }: QuizPanelProps) {
                       })}
                     </div>
 
-                    <div className="text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                    <div className="text-xs text-slate-600 dark:text-neutral-300 pt-2 border-t border-slate-100 dark:border-neutral-800 space-y-1">
                       {q.sourceRef && (
-                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-neutral-400">
                           Source: {q.sourceRef}
                         </div>
                       )}
                       <div className="markdown-inline">
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        <span className="font-semibold text-slate-700 dark:text-neutral-200">
                           Explanation:{" "}
                         </span>
                         <MarkdownRenderer content={q.explanation} />
@@ -429,28 +391,27 @@ export function QuizPanel({ note }: QuizPanelProps) {
     );
   }
 
-  // --- READ-ONLY QUIZ LIBRARY (NO MANUAL CREATION OR DELETION) ---
   return (
-    <div className="h-full flex flex-col bg-white dark:bg-slate-950 overflow-hidden">
-      <div className="h-12 border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900">
+    <div className="h-full flex flex-col bg-white dark:bg-black overflow-hidden">
+      <div className="h-12 border-b border-slate-200 dark:border-neutral-800 px-4 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-neutral-950">
         <div className="flex items-center space-x-2">
           <ClipboardCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-          <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+          <span className="text-xs font-semibold text-slate-800 dark:text-neutral-100">
             Practice Quizzes
           </span>
-          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+          <span className="font-mono text-[11px] text-slate-400 dark:text-neutral-500">
             ({quizzes.length})
           </span>
         </div>
 
-        <div className="flex items-center bg-slate-200/70 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-medium">
+        <div className="flex items-center bg-slate-200/70 dark:bg-neutral-900 p-0.5 rounded-lg text-[11px] font-medium">
           <button
             type="button"
             onClick={() => setQuizMode("practice")}
             className={`px-2 py-1 rounded-md transition ${
               quizMode === "practice"
-                ? "bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs"
-                : "text-slate-500 dark:text-slate-400"
+                ? "bg-white dark:bg-neutral-800 text-slate-900 dark:text-neutral-100 shadow-xs"
+                : "text-slate-500 dark:text-neutral-400"
             }`}
           >
             Instant Check
@@ -460,8 +421,8 @@ export function QuizPanel({ note }: QuizPanelProps) {
             onClick={() => setQuizMode("exam")}
             className={`px-2 py-1 rounded-md transition ${
               quizMode === "exam"
-                ? "bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs"
-                : "text-slate-500 dark:text-slate-400"
+                ? "bg-white dark:bg-neutral-800 text-slate-900 dark:text-neutral-100 shadow-xs"
+                : "text-slate-500 dark:text-neutral-400"
             }`}
           >
             Exam Mode
@@ -471,38 +432,41 @@ export function QuizPanel({ note }: QuizPanelProps) {
 
       <div className="flex-1 overflow-y-auto p-5">
         <div className="max-w-2xl mx-auto space-y-4">
-          {errorMsg && (
-            <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-              {errorMsg}
+          {isRecoveringQuizzes && (
+            <div className="p-3 rounded-lg bg-blue-50 dark:bg-neutral-900 border border-blue-200 dark:border-neutral-800 text-xs text-blue-700 dark:text-neutral-300 flex items-center space-x-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-blue-500" />
+              <span>Preparing any missing quizzes from your notes…</span>
             </div>
           )}
 
           {note.extraction_status === "processing" ? (
-            <div className="py-12 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 space-x-2">
+            <div className="py-12 flex items-center justify-center text-xs text-slate-500 dark:text-neutral-400 space-x-2">
               <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400" />
-              <span>Generating Small, Big, and Detailed quizzes from the uploaded slide…</span>
+              <span>Preparing Small, Big, and Detailed quizzes from this slide…</span>
             </div>
-          ) : loadingList ? (
-            <div className="py-12 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 space-x-2">
+          ) : isLoadingQuizzes ? (
+            <div className="py-12 flex items-center justify-center text-xs text-slate-500 dark:text-neutral-400 space-x-2">
               <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400" />
               <span>Loading quizzes…</span>
             </div>
           ) : quizzes.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
-              No quizzes available for this note. Quizzes are created automatically when a slide PDF is uploaded.
+            <div className="py-10 text-center text-xs text-slate-400 dark:text-neutral-500">
+              {isRecoveringQuizzes
+                ? "Preparing quizzes…"
+                : "No quizzes available for this note yet. Quizzes are generated automatically when a slide PDF is uploaded."}
             </div>
           ) : (
             <div className="space-y-3">
               {quizzes.map((quiz) => (
                 <div
                   key={quiz.id}
-                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4"
+                  className="p-4 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
-                    <h4 className="font-serif text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <h4 className="font-serif text-sm font-semibold text-slate-900 dark:text-neutral-100 truncate">
                       {quiz.title}
                     </h4>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
                       <span className="font-mono text-blue-600 dark:text-blue-400 font-medium">
                         {quiz.questionCount} questions
                       </span>

@@ -14,7 +14,7 @@ interface MarkdownRendererProps {
 export function MarkdownRenderer({ content, className = "" }: MarkdownRendererProps) {
   if (!content || !content.trim()) {
     return (
-      <div className="py-12 text-center text-slate-400 dark:text-slate-500 italic">
+      <div className="py-12 text-center text-slate-400 dark:text-neutral-500 italic">
         No notes yet. Click Edit to start typing or upload a lecture slide deck to extract.
       </div>
     );

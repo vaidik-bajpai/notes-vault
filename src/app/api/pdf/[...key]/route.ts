@@ -3,7 +3,7 @@ import { getFileBuffer } from "@/lib/r2";
 import { requireAuth } from "@/lib/auth";
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ key: string[] }> }
 ) {
   const auth = await requireAuth();
@@ -18,10 +18,11 @@ export async function GET(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="${key[key.length - 1]}"`,
+        "Cache-Control": "private, max-age=86400",
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("PDF stream error:", error);
-    return new NextResponse("PDF not found in storage", { status: 404 });
+    return new NextResponse("This slide PDF could not be found.", { status: 404 });
   }
 }

@@ -12,8 +12,13 @@ export async function GET() {
     .order("created_at", { ascending: true });
 
   if (error) {
+    console.error("Folders list error:", error);
     const status = error.code === "PGRST205" ? 503 : 500;
-    return NextResponse.json({ error: error.message, code: error.code }, { status });
+    const message =
+      status === 503
+        ? "Your workspace is still being set up. Please try again shortly."
+        : "Unable to load folders right now. Please refresh the page.";
+    return NextResponse.json({ error: message, code: error.code }, { status });
   }
 
   return NextResponse.json({ folders: data ?? [] });
@@ -29,7 +34,7 @@ export async function POST(req: NextRequest) {
     const parentId = typeof body?.parent_id === "string" ? body.parent_id : null;
 
     if (!name) {
-      return NextResponse.json({ error: "Folder name is required" }, { status: 400 });
+      return NextResponse.json({ error: "Please enter a folder name." }, { status: 400 });
     }
 
     const { data, error } = await supabaseAdmin
@@ -39,12 +44,19 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 500 });
+      console.error("Create folder error:", error);
+      return NextResponse.json(
+        { error: "Unable to create the folder right now. Please try again." },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ folder: data }, { status: 201 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to create folder";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Create folder exception:", err);
+    return NextResponse.json(
+      { error: "Unable to create the folder right now. Please try again." },
+      { status: 500 }
+    );
   }
 }

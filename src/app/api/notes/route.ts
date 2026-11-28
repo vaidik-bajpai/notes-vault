@@ -13,8 +13,13 @@ export async function GET() {
     .order("created_at", { ascending: false });
 
   if (error) {
+    console.error("Notes list error:", error);
     const status = error.code === "PGRST205" ? 503 : 500;
-    return NextResponse.json({ error: error.message, code: error.code }, { status });
+    const message =
+      status === 503
+        ? "Your workspace is still being set up. Please try again shortly."
+        : "Unable to load your notes right now. Please refresh the page.";
+    return NextResponse.json({ error: message, code: error.code }, { status });
   }
 
   const notes = (data ?? []).map((row) => {
@@ -67,8 +72,9 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error || !created) {
+      console.error("Create note error:", error);
       return NextResponse.json(
-        { error: error?.message || "Failed to create note", code: error?.code },
+        { error: "Unable to save your new note right now. Please try again." },
         { status: 500 }
       );
     }
@@ -91,7 +97,10 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to create note";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Create note exception:", err);
+    return NextResponse.json(
+      { error: "Unable to save your new note right now. Please try again." },
+      { status: 500 }
+    );
   }
 }

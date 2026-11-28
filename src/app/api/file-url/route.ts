@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFileViewUrl } from "@/lib/r2";
 import { requireAuth } from "@/lib/auth";
+import { toUserFriendlyApiMessage } from "@/lib/errors";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth();
@@ -11,14 +12,20 @@ export async function GET(req: NextRequest) {
     const key = searchParams.get("key");
 
     if (!key) {
-      return NextResponse.json({ error: "key is required" }, { status: 400 });
+      return NextResponse.json({ error: "Please specify a file." }, { status: 400 });
     }
 
     const url = await getFileViewUrl(key);
     return NextResponse.json({ url });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("File URL error:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to get file URL" },
+      {
+        error: toUserFriendlyApiMessage(
+          error,
+          "We couldn't open this file right now. Please try again."
+        ),
+      },
       { status: 500 }
     );
   }

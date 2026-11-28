@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { Folder, Note } from "@/types/database";
+import { SavedQuiz } from "@/types/quiz";
 import { SlideViewer } from "./SlideViewer";
 import { NoteEditor } from "./NoteEditor";
 import { QuizPanel } from "./QuizPanel";
@@ -23,6 +24,9 @@ import {
 interface SplitWorkspaceProps {
   note: Note | null;
   folders: Folder[];
+  quizzes: SavedQuiz[];
+  isLoadingQuizzes: boolean;
+  isRecoveringQuizzes: boolean;
   isAdmin: boolean;
   onUpdateNote: (updated: Partial<Note>) => Promise<void>;
   onMoveNote: (noteId: string, folderId: string | null) => Promise<void>;
@@ -35,6 +39,9 @@ interface SplitWorkspaceProps {
 export function SplitWorkspace({
   note,
   folders,
+  quizzes,
+  isLoadingQuizzes,
+  isRecoveringQuizzes,
   isAdmin,
   onUpdateNote,
   onMoveNote,
@@ -111,23 +118,23 @@ export function SplitWorkspace({
 
   if (!note) {
     return (
-      <div className="h-full flex-1 flex flex-col items-center justify-center p-8 text-center bg-slate-50 dark:bg-slate-950 relative">
+      <div className="h-full flex-1 flex flex-col items-center justify-center p-8 text-center bg-slate-50 dark:bg-black relative">
         {!isSidebarOpen && onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
-            className="absolute top-3 left-3 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 transition flex items-center space-x-1.5 text-xs font-medium"
+            className="absolute top-3 left-3 p-2 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-sm rounded-lg text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-neutral-100 transition flex items-center space-x-1.5 text-xs font-medium"
           >
             <PanelLeftOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Open Sidebar</span>
           </button>
         )}
-        <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500 mb-4 shadow-xs">
+        <div className="w-14 h-14 rounded-2xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-slate-400 dark:text-neutral-500 mb-4 shadow-xs">
           <FileText className="w-7 h-7" />
         </div>
-        <h2 className="font-serif text-lg font-semibold text-slate-700 dark:text-slate-200 mb-1">
+        <h2 className="font-serif text-lg font-semibold text-slate-700 dark:text-neutral-200 mb-1">
           No Lecture Selected
         </h2>
-        <p className="text-sm text-slate-400 dark:text-slate-500 max-w-sm">
+        <p className="text-sm text-slate-400 dark:text-neutral-500 max-w-sm">
           Choose a lecture note from the archive or upload a PDF slide deck.
         </p>
       </div>
@@ -171,14 +178,13 @@ export function SplitWorkspace({
   };
 
   return (
-    <div className="h-full flex-1 flex flex-col overflow-hidden bg-white dark:bg-slate-950 select-none">
-      {/* Workspace Header */}
-      <div className="h-14 border-b border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
+    <div className="h-full flex-1 flex flex-col overflow-hidden bg-white dark:bg-black select-none">
+      <div className="h-14 border-b border-slate-200 dark:border-neutral-800 px-4 flex items-center justify-between shrink-0 bg-white dark:bg-neutral-950">
         <div className="flex items-center space-x-3 overflow-hidden">
           {!isSidebarOpen && onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
-              className="p-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition shrink-0"
+              className="p-1.5 bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 rounded-lg text-slate-600 dark:text-neutral-300 transition shrink-0"
               title="Open Sidebar"
             >
               <PanelLeftOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -193,7 +199,7 @@ export function SplitWorkspace({
               onBlur={handleTitleSubmit}
               onKeyDown={(e) => e.key === "Enter" && handleTitleSubmit()}
               autoFocus
-              className="font-serif text-base font-semibold text-slate-800 dark:text-slate-100 bg-transparent border-b-2 border-blue-600 focus:outline-hidden py-0.5 select-text"
+              className="font-serif text-base font-semibold text-slate-800 dark:text-neutral-100 bg-transparent border-b-2 border-blue-600 focus:outline-hidden py-0.5 select-text"
             />
           ) : (
             <h1
@@ -203,7 +209,7 @@ export function SplitWorkspace({
                   setIsEditingTitle(true);
                 }
               }}
-              className={`font-serif text-base font-semibold text-slate-900 dark:text-slate-100 truncate max-w-md select-text ${
+              className={`font-serif text-base font-semibold text-slate-900 dark:text-neutral-100 truncate max-w-md select-text ${
                 isAdmin ? "cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 transition" : ""
               }`}
               title={isAdmin ? "Click to rename" : note.title}
@@ -212,33 +218,31 @@ export function SplitWorkspace({
             </h1>
           )}
 
-          {/* Status Badge */}
           {note.extraction_status === "processing" || isExtracting ? (
-            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0">
+            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-neutral-900 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-neutral-800 shrink-0">
               <Loader2 className="w-3 h-3 animate-spin" />
               <span>Processing Notes & Quizzes…</span>
             </span>
           ) : note.extraction_status === "completed" ? (
-            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 shrink-0">
               <CheckCircle2 className="w-3 h-3" />
               <span>Processed</span>
             </span>
           ) : note.extraction_status === "failed" ? (
-            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0">
+            <span className="flex items-center space-x-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 shrink-0">
               <AlertTriangle className="w-3 h-3" />
-              <span>Failed</span>
+              <span>Needs Retry</span>
             </span>
           ) : null}
         </div>
 
-        {/* Right Action Controls */}
         <div className="flex items-center space-x-2 shrink-0">
           {isAdmin && (
             <div ref={moveMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setIsMoveMenuOpen((v) => !v)}
-                className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
+                className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-800 transition"
                 title="Move slide / note to another folder"
               >
                 <FolderInput className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -250,8 +254,8 @@ export function SplitWorkspace({
               </button>
 
               {isMoveMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1.5 z-40">
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-xl py-1.5 z-40">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-neutral-500">
                     Move to Folder
                   </div>
                   <button
@@ -262,8 +266,8 @@ export function SplitWorkspace({
                     }}
                     className={`w-full flex items-center justify-between px-3 py-1.5 text-xs transition ${
                       note.folder_id === null
-                        ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-medium"
-                        : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        ? "bg-blue-50 dark:bg-neutral-900 text-blue-700 dark:text-blue-400 font-medium"
+                        : "text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-900"
                     }`}
                   >
                     <span className="truncate">Unfiled (No Folder)</span>
@@ -279,8 +283,8 @@ export function SplitWorkspace({
                       }}
                       className={`w-full flex items-center justify-between px-3 py-1.5 text-xs transition ${
                         note.folder_id === folder.id
-                          ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-medium"
-                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          ? "bg-blue-50 dark:bg-neutral-900 text-blue-700 dark:text-blue-400 font-medium"
+                          : "text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-900"
                       }`}
                     >
                       <span className="truncate">{folder.name}</span>
@@ -294,13 +298,13 @@ export function SplitWorkspace({
             </div>
           )}
 
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300">
+          <div className="flex items-center bg-slate-100 dark:bg-neutral-900 p-0.5 rounded-lg text-xs font-medium text-slate-600 dark:text-neutral-300">
             <button
               onClick={handleToggleSlide}
               className={`flex items-center space-x-1 px-2.5 py-1 rounded-md transition ${
                 isSlideOpen
-                  ? "bg-white dark:bg-slate-950 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
-                  : "hover:text-slate-900 dark:hover:text-slate-100 text-slate-400 dark:text-slate-500"
+                  ? "bg-white dark:bg-neutral-800 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
+                  : "hover:text-slate-900 dark:hover:text-neutral-100 text-slate-400 dark:text-neutral-500"
               }`}
               title={isSlideOpen ? "Hide Slide" : "Show Slide"}
             >
@@ -314,7 +318,7 @@ export function SplitWorkspace({
                 className={`px-2 py-1 rounded-md transition ${
                   splitRatio === 50
                     ? "text-blue-600 dark:text-blue-400 font-bold"
-                    : "hover:text-slate-900 dark:hover:text-slate-100"
+                    : "hover:text-slate-900 dark:hover:text-neutral-100"
                 }`}
                 title="Reset 50/50 split"
               >
@@ -326,8 +330,8 @@ export function SplitWorkspace({
               onClick={handleSelectNotes}
               className={`flex items-center space-x-1 px-2.5 py-1 rounded-md transition ${
                 isEditorOpen && !isQuizOpen
-                  ? "bg-white dark:bg-slate-950 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
-                  : "hover:text-slate-900 dark:hover:text-slate-100 text-slate-400 dark:text-slate-500"
+                  ? "bg-white dark:bg-neutral-800 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
+                  : "hover:text-slate-900 dark:hover:text-neutral-100 text-slate-400 dark:text-neutral-500"
               }`}
               title="Toggle Notes"
             >
@@ -339,8 +343,8 @@ export function SplitWorkspace({
               onClick={handleSelectQuiz}
               className={`flex items-center space-x-1 px-2.5 py-1 rounded-md transition ${
                 isQuizOpen
-                  ? "bg-white dark:bg-slate-950 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
-                  : "hover:text-slate-900 dark:hover:text-slate-100 text-slate-400 dark:text-slate-500"
+                  ? "bg-white dark:bg-neutral-800 text-blue-700 dark:text-blue-400 shadow-xs font-semibold"
+                  : "hover:text-slate-900 dark:hover:text-neutral-100 text-slate-400 dark:text-neutral-500"
               }`}
               title="Practice Quizzes"
             >
@@ -351,13 +355,11 @@ export function SplitWorkspace({
         </div>
       </div>
 
-      {/* Main Resizable Workspace Area */}
       <div ref={containerRef} className="flex-1 flex overflow-hidden relative">
         {isDragging && (
           <div className="fixed inset-0 z-50 cursor-col-resize select-none pointer-events-auto bg-transparent" />
         )}
 
-        {/* LEFT SECTION: Slide Viewer */}
         {isSlideOpen && (
           <div
             style={{
@@ -374,7 +376,6 @@ export function SplitWorkspace({
           </div>
         )}
 
-        {/* DRAGGABLE DIVIDER */}
         {isSlideOpen && rightPaneOpen && (
           <div
             onMouseDown={(e) => {
@@ -382,18 +383,17 @@ export function SplitWorkspace({
               setIsDragging(true);
             }}
             onDoubleClick={() => setSplitRatio(50)}
-            className={`w-2.5 bg-slate-200/80 dark:bg-slate-800 hover:bg-blue-400 dark:hover:bg-blue-500 transition-colors cursor-col-resize flex items-center justify-center shrink-0 z-20 group relative select-none ${
+            className={`w-2.5 bg-slate-200/80 dark:bg-neutral-900 hover:bg-blue-400 dark:hover:bg-blue-500 transition-colors cursor-col-resize flex items-center justify-center shrink-0 z-20 group relative select-none ${
               isDragging ? "bg-blue-500" : ""
             }`}
             title="Drag to resize (double-click to reset)"
           >
-            <div className="w-1 h-6 rounded-full bg-slate-400 dark:bg-slate-600 group-hover:bg-white flex items-center justify-center">
-              <GripVertical className="w-3 h-3 text-slate-500 dark:text-slate-400 group-hover:text-white" />
+            <div className="w-1 h-6 rounded-full bg-slate-400 dark:bg-neutral-700 group-hover:bg-white flex items-center justify-center">
+              <GripVertical className="w-3 h-3 text-slate-500 dark:text-neutral-500 group-hover:text-white" />
             </div>
           </div>
         )}
 
-        {/* RIGHT SECTION: Notes OR Quiz */}
         {rightPaneOpen && (
           <div
             style={{
@@ -404,9 +404,15 @@ export function SplitWorkspace({
             }`}
           >
             {isQuizOpen ? (
-              <QuizPanel key={note.id} note={note} />
+              <QuizPanel
+                key={note.id}
+                note={note}
+                quizzes={quizzes}
+                isLoadingQuizzes={isLoadingQuizzes}
+                isRecoveringQuizzes={isRecoveringQuizzes}
+              />
             ) : isLoadingNote || note.content_in_r2 ? (
-              <div className="h-full flex items-center justify-center bg-white dark:bg-slate-950 text-xs text-slate-500 dark:text-slate-400 space-x-2">
+              <div className="h-full flex items-center justify-center bg-white dark:bg-black text-xs text-slate-500 dark:text-neutral-400 space-x-2">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400" />
                 <span>Loading note…</span>
               </div>
@@ -428,7 +434,7 @@ export function SplitWorkspace({
         {!isSlideOpen && (
           <button
             onClick={() => setIsSlideOpen(true)}
-            className="absolute top-4 left-4 z-30 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-md rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 transition flex items-center space-x-1.5"
+            className="absolute top-4 left-4 z-30 px-3 py-1.5 bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 shadow-md rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-200 hover:bg-blue-50 dark:hover:bg-neutral-900 hover:text-blue-600 dark:hover:text-blue-400 transition flex items-center space-x-1.5"
             title="Show Slide"
           >
             <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -439,7 +445,7 @@ export function SplitWorkspace({
         {!rightPaneOpen && (
           <button
             onClick={() => setIsEditorOpen(true)}
-            className="absolute top-4 right-4 z-30 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-md rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 transition flex items-center space-x-1.5"
+            className="absolute top-4 right-4 z-30 px-3 py-1.5 bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 shadow-md rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-200 hover:bg-blue-50 dark:hover:bg-neutral-900 hover:text-blue-600 dark:hover:text-blue-400 transition flex items-center space-x-1.5"
             title="Show Notes"
           >
             <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />

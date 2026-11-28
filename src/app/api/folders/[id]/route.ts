@@ -22,7 +22,11 @@ export async function DELETE(
 
   const { error } = await supabaseAdmin.from("folders").delete().eq("id", id);
   if (error) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: 500 });
+    console.error("Delete folder error:", error);
+    return NextResponse.json(
+      { error: "Unable to delete this folder right now. Please try again." },
+      { status: 500 }
+    );
   }
 
   for (const note of folderNotes ?? []) {

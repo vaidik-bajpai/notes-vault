@@ -3,13 +3,23 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Folder, Note } from "@/types/database";
+import { QuizSize, SavedQuiz } from "@/types/quiz";
 import { Sidebar } from "@/components/Sidebar";
 import { SplitWorkspace } from "@/components/SplitWorkspace";
+import { ToastContainer, ToastItem, ToastVariant } from "@/components/Toast";
 import { isStaleProcessing, isUsableExtractedText } from "@/lib/note-validation";
 import type { SessionUser } from "@/lib/session";
 
 interface NotesVaultClientProps {
   initialUser: SessionUser;
+}
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const REQUIRED_QUIZ_SIZES: QuizSize[] = ["small", "big", "detailed"];
+
+function hasMissingQuizTiers(quizzes: SavedQuiz[]): boolean {
+  const present = new Set(quizzes.map((q) => q.size));
+  return REQUIRED_QUIZ_SIZES.some((size) => !present.has(size));
 }
 
 function extractSlideFileKey(note: Note): string {
@@ -30,17 +40,14 @@ function shouldAutoExtractOnOpen(note: Note, inFlightIds: Set<string>): boolean 
 
   const hasValidText = isUsableExtractedText(note.content);
 
-  // Already has extracted text -> show it without re-extracting
   if (note.extraction_status === "completed" && hasValidText) {
     return false;
   }
 
-  // Already actively extracting -> do not start a duplicate extraction
   if (note.extraction_status === "processing" && !isStaleProcessing(note.updated_at)) {
     return false;
   }
 
-  // Extract only when text is missing/bad or previous extraction resolved to an error/stale state
   return !hasValidText || note.extraction_status === "failed";
 }
 
@@ -51,17 +58,20 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [dbNotice, setDbNotice] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const [quizzesByNoteId, setQuizzesByNoteId] = useState<Record<string, SavedQuiz[]>>({});
+  const [loadingQuizNoteIds, setLoadingQuizNoteIds] = useState<string[]>([]);
+  const [recoveringQuizNoteIds, setRecoveringQuizNoteIds] = useState<string[]>([]);
 
   const userRole = initialUser.role;
   const userEmail = initialUser.email;
   const isAdmin = userRole === "admin";
 
-  // Sidebar resizable & toggle state
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(300);
   const [isSidebarDragging, setIsSidebarDragging] = useState(false);
 
-  // Upload, extraction, and lazy note load state
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [extractingNoteIds, setExtractingNoteIds] = useState<string[]>([]);
@@ -69,8 +79,26 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
   const inFlightExtractionsRef = useRef<Set<string>>(new Set());
   const checkedOnOpenNoteIdRef = useRef<string | null>(null);
+  const fetchedQuizIdsRef = useRef<Set<string>>(new Set());
+  const inFlightQuizRecoveriesRef = useRef<Set<string>>(new Set());
+  const recoveredQuizNoteIdRef = useRef<string | null>(null);
 
-  // Handle sidebar dragging with requestAnimationFrame
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, variant: ToastVariant = "info") => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, message, variant }]);
+      const duration = variant === "error" ? 6000 : 4000;
+      setTimeout(() => {
+        dismissToast(id);
+      }, duration);
+    },
+    [dismissToast]
+  );
+
   useEffect(() => {
     let animationFrameId: number | null = null;
 
@@ -112,7 +140,6 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     };
   }, [isSidebarDragging]);
 
-  // Load lightweight folder & note metadata from server APIs
   useEffect(() => {
     async function loadInitialData() {
       try {
@@ -122,9 +149,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
         ]);
 
         if (foldersRes.status === 503 || notesRes.status === 503) {
-          setDbNotice(
-            "Supabase tables are not initialized yet. Run supabase/schema.sql in your Supabase SQL Editor."
-          );
+          setDbNotice("Your workspace storage is still being set up. Please try again shortly.");
           return;
         }
 
@@ -146,15 +171,15 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
         }
       } catch (err) {
         console.error("Failed to load initial data:", err);
+        showToast("Unable to load your library right now. Please refresh the page.", "error");
       }
     }
     loadInitialData();
-  }, []);
+  }, [showToast]);
 
   const activeNote = notes.find((n) => n.id === selectedNoteId) || null;
   const activeNoteNeedsFetch = Boolean(activeNote?.content_in_r2);
 
-  // Lazy-fetch R2 Markdown content when an R2-backed note is selected
   useEffect(() => {
     if (!selectedNoteId || !activeNoteNeedsFetch) return;
 
@@ -190,7 +215,6 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     };
   }, [selectedNoteId, activeNoteNeedsFetch]);
 
-  // Shared single-flight extraction runner (used on upload and missing/failed recovery on open)
   const runExtraction = useCallback(
     async (noteId: string, fileKey: string, fileName?: string | null) => {
       if (!isAdmin || inFlightExtractionsRef.current.has(noteId)) return;
@@ -223,7 +247,18 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.error) {
-          throw new Error(data.error || "Extraction failed");
+          throw new Error(
+            data.error ||
+              "We couldn't extract notes from this slide right now. Reopen it shortly to try again."
+          );
+        }
+
+        if (Array.isArray(data?.quizzes)) {
+          fetchedQuizIdsRef.current.add(noteId);
+          setQuizzesByNoteId((prev) => ({
+            ...prev,
+            [noteId]: data.quizzes as SavedQuiz[],
+          }));
         }
 
         if (data?.note?.content) {
@@ -241,15 +276,20 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
             )
           );
         }
+
+        showToast("Notes and quizzes are ready.", "success");
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Extraction failed";
+        const message =
+          err instanceof Error
+            ? err.message
+            : "We couldn't extract notes right now. Reopen this slide shortly to try again.";
         console.error("Extraction error:", err);
         setNotes((prev) =>
           prev.map((n) =>
             n.id === noteId
               ? {
                   ...n,
-                  content: `> **Extraction Failed:** ${message}\n\nYou can edit these notes directly.`,
+                  content: `> **Note Extraction Paused:** ${message}\n\nYou can still edit notes manually or reopen this slide later to retry.`,
                   content_in_r2: false,
                   extraction_status: "failed",
                   updated_at: new Date().toISOString(),
@@ -257,15 +297,15 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
               : n
           )
         );
+        showToast(message, "error");
       } finally {
         inFlightExtractionsRef.current.delete(noteId);
         setExtractingNoteIds((prev) => prev.filter((id) => id !== noteId));
       }
     },
-    [isAdmin]
+    [isAdmin, showToast]
   );
 
-  // When opening a slide, show extracted text if present; otherwise extract only if not already extracting or if resolved to error/bad state
   useEffect(() => {
     if (!isAdmin || !activeNote) return;
     if (activeNote.content_in_r2) return;
@@ -282,7 +322,100 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     }
   }, [isAdmin, activeNote, runExtraction]);
 
-  // Folder actions (admin only)
+  const activeNoteId = activeNote?.id ?? null;
+  const activeNoteReadyForQuizzes = Boolean(
+    activeNote &&
+      activeNote.original_slide_url &&
+      !activeNote.content_in_r2 &&
+      activeNote.extraction_status === "completed" &&
+      isUsableExtractedText(activeNote.content)
+  );
+
+  useEffect(() => {
+    if (!activeNoteId || !activeNoteReadyForQuizzes) return;
+
+    let cancelled = false;
+    const noteId = activeNoteId;
+
+    async function loadAndRecoverQuizzes() {
+      let currentQuizzes = quizzesByNoteId[noteId];
+
+      if (!fetchedQuizIdsRef.current.has(noteId)) {
+        fetchedQuizIdsRef.current.add(noteId);
+        setLoadingQuizNoteIds((prev) => (prev.includes(noteId) ? prev : [...prev, noteId]));
+
+        try {
+          const res = await fetch(`/api/quizzes?noteId=${encodeURIComponent(noteId)}`, {
+            cache: "no-store",
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const list = Array.isArray(data.quizzes) ? (data.quizzes as SavedQuiz[]) : [];
+            currentQuizzes = list;
+            if (!cancelled) {
+              setQuizzesByNoteId((prev) => ({ ...prev, [noteId]: list }));
+            }
+          } else {
+            fetchedQuizIdsRef.current.delete(noteId);
+          }
+        } catch (err) {
+          fetchedQuizIdsRef.current.delete(noteId);
+          console.error("Failed to fetch quizzes:", err);
+        } finally {
+          if (!cancelled) {
+            setLoadingQuizNoteIds((prev) => prev.filter((id) => id !== noteId));
+          }
+        }
+      }
+
+      if (
+        isAdmin &&
+        currentQuizzes &&
+        hasMissingQuizTiers(currentQuizzes) &&
+        !inFlightQuizRecoveriesRef.current.has(noteId) &&
+        recoveredQuizNoteIdRef.current !== noteId
+      ) {
+        recoveredQuizNoteIdRef.current = noteId;
+        inFlightQuizRecoveriesRef.current.add(noteId);
+        setRecoveringQuizNoteIds((prev) => (prev.includes(noteId) ? prev : [...prev, noteId]));
+
+        try {
+          const res = await fetch("/api/quizzes/recover", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ noteId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && Array.isArray(data?.quizzes)) {
+            setQuizzesByNoteId((prev) => ({
+              ...prev,
+              [noteId]: data.quizzes as SavedQuiz[],
+            }));
+            if (data.recoveredCount > 0) {
+              showToast("Missing quizzes have been prepared.", "success");
+            }
+          } else if (!res.ok && data?.error) {
+            showToast(data.error, "error");
+          }
+        } catch (err) {
+          console.error("Quiz recovery error:", err);
+        } finally {
+          inFlightQuizRecoveriesRef.current.delete(noteId);
+          setRecoveringQuizNoteIds((prev) => prev.filter((id) => id !== noteId));
+        }
+      }
+    }
+
+    const timer = setTimeout(() => {
+      void loadAndRecoverQuizzes();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeNoteId, activeNoteReadyForQuizzes, isAdmin, quizzesByNoteId, showToast]);
+
   const handleCreateFolder = async (name: string) => {
     if (!isAdmin) return;
 
@@ -294,7 +427,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(err.error || "Failed to create folder");
+      showToast(err.error || "Unable to create the folder right now.", "error");
       return;
     }
 
@@ -302,6 +435,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     setFolders((prev) => [...prev, folder]);
     setSelectedFolderId(folder.id);
     setDbNotice(null);
+    showToast(`Folder "${folder.name}" created.`, "success");
   };
 
   const handleDeleteFolder = async (id: string) => {
@@ -313,7 +447,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(err.error || "Failed to delete folder");
+      showToast(err.error || "Unable to delete this folder right now.", "error");
       return;
     }
 
@@ -324,9 +458,9 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     if (selectedNoteId && !remainingNotes.some((n) => n.id === selectedNoteId)) {
       setSelectedNoteId(remainingNotes[0]?.id ?? null);
     }
+    showToast("Folder deleted.", "info");
   };
 
-  // Note actions (admin only)
   const handleCreateBlankNote = async (folderId: string | null) => {
     if (!isAdmin) return;
 
@@ -343,7 +477,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(err.error || "Failed to create note");
+      showToast(err.error || "Unable to create a new note right now.", "error");
       return;
     }
 
@@ -353,9 +487,20 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     setDbNotice(null);
   };
 
-  // Upload lecture slide directly to Cloudflare R2 (with automatic server-side fallback if browser CORS is blocked)
   const handleUploadSlide = async (file: File, folderId: string | null) => {
     if (!isAdmin) return;
+
+    const isPdf =
+      file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      showToast("Please choose a valid PDF file.", "error");
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast("This PDF is larger than 50 MB. Please upload a smaller file.", "error");
+      return;
+    }
 
     setIsUploading(true);
     setUploadProgress(15);
@@ -371,7 +516,7 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
           body: JSON.stringify({ fileName: file.name, fileType: file.type }),
         });
 
-        if (!res.ok) throw new Error("Could not get presigned upload URL");
+        if (!res.ok) throw new Error("Presigned upload unavailable");
 
         const { uploadUrl, fileKey, viewUrl } = await res.json();
         setUploadProgress(40);
@@ -392,21 +537,17 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
             if (xhr.status >= 200 && xhr.status < 300) {
               resolve();
             } else {
-              reject(new Error(`Direct R2 upload failed with status ${xhr.status}`));
+              reject(new Error(`Upload returned status ${xhr.status}`));
             }
           };
 
-          xhr.onerror = () => reject(new Error("CORS or network error on direct R2 upload"));
+          xhr.onerror = () => reject(new Error("Direct upload unavailable"));
           xhr.send(file);
         });
 
         uploadedKey = fileKey;
         uploadedViewUrl = viewUrl;
-      } catch (directErr) {
-        console.warn(
-          "Direct R2 upload encountered CORS/network error. Switching to server-side R2 upload fallback...",
-          directErr
-        );
+      } catch {
         setUploadProgress(50);
 
         const formData = new FormData();
@@ -419,7 +560,10 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
         if (!fallbackRes.ok) {
           const errData = await fallbackRes.json().catch(() => ({}));
-          throw new Error(errData.error || "Server upload to R2 failed");
+          throw new Error(
+            errData.error ||
+              "We couldn't upload your file right now. Please try again."
+          );
         }
 
         const data = await fallbackRes.json();
@@ -448,7 +592,9 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
       if (!createRes.ok) {
         const errData = await createRes.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to save note to database");
+        throw new Error(
+          errData.error || "Unable to save this slide right now. Please try again."
+        );
       }
 
       const { note: savedNote } = (await createRes.json()) as { note: Note };
@@ -459,12 +605,16 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
       setIsUploading(false);
       setUploadProgress(100);
       setDbNotice(null);
+      showToast("Slide uploaded. Preparing notes and quizzes…", "info");
 
       void runExtraction(savedNote.id, uploadedKey, file.name);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Unknown upload error";
+      const message =
+        err instanceof Error
+          ? err.message
+          : "We couldn't upload your file right now. Please try again.";
       console.error("Upload error:", err);
-      alert(`Upload failed: ${message}`);
+      showToast(message, "error");
       setIsUploading(false);
     }
   };
@@ -492,7 +642,9 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
     });
 
     if (!res.ok) {
-      throw new Error("Failed to save changes to database");
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || "Unable to save your changes right now.", "error");
+      throw new Error("Save failed");
     }
   };
 
@@ -505,15 +657,23 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(err.error || "Failed to delete note");
+      showToast(err.error || "Unable to delete this note right now.", "error");
       return;
     }
+
+    fetchedQuizIdsRef.current.delete(id);
+    setQuizzesByNoteId((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
 
     const remaining = notes.filter((n) => n.id !== id);
     setNotes(remaining);
     if (selectedNoteId === id) {
       setSelectedNoteId(remaining.length > 0 ? remaining[0].id : null);
     }
+    showToast("Note deleted.", "info");
   };
 
   const handleMoveNote = async (noteId: string, targetFolderId: string | null) => {
@@ -539,16 +699,25 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
       });
 
       if (!res.ok) {
-        throw new Error("Failed to move note");
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Unable to move note right now.");
       }
-    } catch (err) {
+
+      const destName = targetFolderId
+        ? folders.find((f) => f.id === targetFolderId)?.name || "folder"
+        : "Unfiled";
+      showToast(`Moved to "${destName}".`, "success");
+    } catch (err: unknown) {
       console.error("Move note error:", err);
       setNotes((prev) =>
         prev.map((n) =>
           n.id === noteId ? { ...n, folder_id: previousFolderId } : n
         )
       );
-      alert("Could not move note to the selected folder.");
+      showToast(
+        err instanceof Error ? err.message : "Could not move note to that folder.",
+        "error"
+      );
     }
   };
 
@@ -561,9 +730,16 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
   const isActiveNoteExtracting = Boolean(
     activeNote && extractingNoteIds.includes(activeNote.id)
   );
+  const activeQuizzes = activeNote ? (quizzesByNoteId[activeNote.id] ?? []) : [];
+  const isLoadingActiveQuizzes = Boolean(
+    activeNote && loadingQuizNoteIds.includes(activeNote.id)
+  );
+  const isRecoveringActiveQuizzes = Boolean(
+    activeNote && recoveringQuizNoteIds.includes(activeNote.id)
+  );
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-100 dark:bg-slate-950 font-sans relative">
+    <div className="flex h-screen w-screen overflow-hidden bg-slate-100 dark:bg-black font-sans relative">
       {isSidebarDragging && (
         <div className="fixed inset-0 z-50 cursor-col-resize select-none pointer-events-auto bg-transparent" />
       )}
@@ -598,25 +774,28 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
               setIsSidebarDragging(true);
             }}
             onDoubleClick={() => setSidebarWidth(300)}
-            className={`w-1.5 bg-slate-200/80 dark:bg-slate-800 hover:bg-blue-400 dark:hover:bg-blue-500 transition-colors cursor-col-resize shrink-0 z-20 group relative ${
+            className={`w-1.5 bg-slate-200/80 dark:bg-neutral-900 hover:bg-blue-400 dark:hover:bg-blue-500 transition-colors cursor-col-resize shrink-0 z-20 group relative ${
               isSidebarDragging ? "bg-blue-500" : ""
             }`}
             title="Drag to resize sidebar (Double click to reset to 300px)"
           >
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 bg-slate-400 dark:bg-slate-600 group-hover:bg-white rounded-full opacity-60 group-hover:opacity-100" />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 bg-slate-400 dark:bg-neutral-700 group-hover:bg-white rounded-full opacity-60 group-hover:opacity-100" />
           </div>
         </>
       )}
 
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {dbNotice && (
-          <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 font-medium shrink-0">
+          <div className="px-4 py-2 bg-amber-50 dark:bg-neutral-950 border-b border-amber-200 dark:border-neutral-800 text-xs text-amber-800 dark:text-amber-300 font-medium shrink-0">
             {dbNotice}
           </div>
         )}
         <SplitWorkspace
           note={activeNote}
           folders={folders}
+          quizzes={activeQuizzes}
+          isLoadingQuizzes={isLoadingActiveQuizzes}
+          isRecoveringQuizzes={isRecoveringActiveQuizzes}
           isAdmin={isAdmin}
           onUpdateNote={handleUpdateNote}
           onMoveNote={handleMoveNote}
@@ -626,6 +805,8 @@ export function NotesVaultClient({ initialUser }: NotesVaultClientProps) {
           onToggleSidebar={() => setIsSidebarOpen(true)}
         />
       </div>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

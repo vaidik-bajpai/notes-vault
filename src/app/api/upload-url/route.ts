@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPresignedUploadUrl } from "@/lib/r2";
 import { requireAuth } from "@/lib/auth";
+import { toUserFriendlyApiMessage } from "@/lib/errors";
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth("admin");
@@ -10,7 +11,10 @@ export async function POST(req: NextRequest) {
     const { fileName, fileType } = await req.json();
 
     if (!fileName) {
-      return NextResponse.json({ error: "fileName is required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please choose a file to upload." },
+        { status: 400 }
+      );
     }
 
     const cleanName = fileName.replace(/[^a-zA-Z0-9.-]/g, "_");
@@ -26,10 +30,14 @@ export async function POST(req: NextRequest) {
       viewUrl,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to generate upload URL";
     console.error("Error generating presigned upload URL:", error);
     return NextResponse.json(
-      { error: message },
+      {
+        error: toUserFriendlyApiMessage(
+          error,
+          "We couldn't start the upload right now. Please try again."
+        ),
+      },
       { status: 500 }
     );
   }

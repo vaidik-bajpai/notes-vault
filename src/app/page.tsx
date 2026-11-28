@@ -15,7 +15,7 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <div className="h-screen w-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400">
+        <div className="h-screen w-screen flex items-center justify-center bg-slate-100 dark:bg-black text-sm text-slate-500 dark:text-neutral-400">
           Loading ExamVault...
         </div>
       }

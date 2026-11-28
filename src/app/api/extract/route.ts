@@ -1,7 +1,6 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getFileBuffer } from "@/lib/r2";
-import { extractEnglishNotesFromPdf, generateQuizFromMaterial } from "@/lib/gemini";
+import { extractEnglishNotesFromPdf } from "@/lib/gemini";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAuth } from "@/lib/auth";
 import {
@@ -9,17 +8,13 @@ import {
   loadNoteMarkdownFromR2,
   saveNoteMarkdownToR2,
 } from "@/lib/note-storage";
-import { getQuizzesForNote, saveQuizzesForNote } from "@/lib/quiz-storage";
+import { getQuizzesForNote } from "@/lib/quiz-storage";
+import { generateMissingQuizzesForNote } from "@/lib/quiz-recovery";
 import { isStaleProcessing, isUsableExtractedText } from "@/lib/note-validation";
+import { toUserFriendlyApiMessage } from "@/lib/errors";
 import type { QuizSize, SavedQuiz } from "@/types/quiz";
 
 export const maxDuration = 120;
-
-const AUTO_QUIZ_TIERS: Array<{ size: QuizSize; label: string }> = [
-  { size: "small", label: "Quick" },
-  { size: "big", label: "Standard" },
-  { size: "detailed", label: "Comprehensive" },
-];
 
 // Prevent concurrent extraction runs for the same note within the server instance
 const activeExtractions = new Set<string>();
@@ -115,42 +110,14 @@ export async function POST(req: NextRequest) {
     // 3. Save extracted Markdown to R2
     const pointer = await saveNoteMarkdownToR2(noteId, extractedMarkdown);
 
-    // 4. Generate 3 quiz tiers if quizzes don't already exist for this note
-    let savedQuizzes = existingQuizzes;
-    if (existingQuizzes.length === 0) {
-      const noteTitle = existingNote.title || fileName || "Lecture";
-      const quizResults = await Promise.allSettled(
-        AUTO_QUIZ_TIERS.map(async (tier) => {
-          const questions = await generateQuizFromMaterial({
-            title: noteTitle,
-            size: tier.size,
-            source: "note",
-            noteContent: extractedMarkdown,
-            fileName: fileName || undefined,
-          });
-
-          const quiz: SavedQuiz = {
-            id: crypto.randomUUID(),
-            noteId,
-            title: `${noteTitle} — ${tier.label} Quiz`,
-            size: tier.size,
-            source: "slide",
-            questionCount: questions.length,
-            createdAt: new Date().toISOString(),
-            questions,
-          };
-          return quiz;
-        })
-      );
-
-      const generatedQuizzes: SavedQuiz[] = quizResults
-        .filter((r): r is PromiseFulfilledResult<SavedQuiz> => r.status === "fulfilled")
-        .map((r) => r.value);
-
-      if (generatedQuizzes.length > 0) {
-        savedQuizzes = await saveQuizzesForNote(noteId, generatedQuizzes);
-      }
-    }
+    // 4. Generate any missing quiz tiers (Small, Big, Detailed) from the extracted notes
+    const { quizzes: savedQuizzes } = await generateMissingQuizzesForNote({
+      noteId,
+      noteTitle: existingNote.title || fileName || "Lecture",
+      extractedMarkdown,
+      existingQuizzes,
+      fileName: fileName || undefined,
+    });
 
     // 5. Mark note completed in Supabase
     await supabaseAdmin
@@ -172,12 +139,15 @@ export async function POST(req: NextRequest) {
       quizzes: savedQuizzes,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to extract content";
     console.error("Extraction error:", error);
+    const friendly = toUserFriendlyApiMessage(
+      error,
+      "We couldn't extract notes from this slide right now. Please reopen it in a moment to try again."
+    );
 
     try {
       if (parsedNoteId) {
-        const failureMarkdown = `> **Extraction Failed:** ${message}`;
+        const failureMarkdown = `> **Note Extraction Paused:** ${friendly}`;
         const pointer = await saveNoteMarkdownToR2(parsedNoteId, failureMarkdown);
         await supabaseAdmin
           .from("notes")
@@ -190,7 +160,7 @@ export async function POST(req: NextRequest) {
       }
     } catch {}
 
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: friendly }, { status: 500 });
   } finally {
     if (parsedNoteId) {
       activeExtractions.delete(parsedNoteId);

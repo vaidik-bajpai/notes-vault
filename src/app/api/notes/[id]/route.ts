@@ -28,8 +28,9 @@ export async function GET(
     .single();
 
   if (error || !data) {
+    if (error) console.error("Get note error:", error);
     return NextResponse.json(
-      { error: error?.message || "Note not found" },
+      { error: "We couldn't find this note." },
       { status: error?.code === "PGRST116" ? 404 : 500 }
     );
   }
@@ -94,8 +95,9 @@ export async function PATCH(
       .single();
 
     if (error || !data) {
+      console.error("Update note error:", error);
       return NextResponse.json(
-        { error: error?.message || "Note not found", code: error?.code },
+        { error: "Unable to save your changes right now. Please try again." },
         { status: 500 }
       );
     }
@@ -115,8 +117,11 @@ export async function PATCH(
       },
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to update note";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Update note exception:", err);
+    return NextResponse.json(
+      { error: "Unable to save your changes right now. Please try again." },
+      { status: 500 }
+    );
   }
 }
 
@@ -140,7 +145,11 @@ export async function DELETE(
 
   const { error } = await supabaseAdmin.from("notes").delete().eq("id", id);
   if (error) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: 500 });
+    console.error("Delete note error:", error);
+    return NextResponse.json(
+      { error: "Unable to delete this note right now. Please try again." },
+      { status: 500 }
+    );
   }
 
   // Only delete the PDF from R2 if no other note still references the same slide URL

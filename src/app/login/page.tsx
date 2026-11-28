@@ -15,7 +15,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen w-screen bg-slate-100 dark:bg-slate-950 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="min-h-screen w-screen bg-slate-100 dark:bg-black flex items-center justify-center text-sm text-slate-500 dark:text-neutral-400">
           Checking session...
         </div>
       }
