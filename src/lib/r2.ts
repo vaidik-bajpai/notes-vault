@@ -3,6 +3,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -95,6 +96,35 @@ export async function getFileBuffer(key: string): Promise<Buffer> {
 
   const byteArray = await response.Body.transformToByteArray();
   return Buffer.from(byteArray);
+}
+
+/**
+ * List objects in R2 under a prefix (e.g. "slides/")
+ */
+export async function listFilesInR2(prefix: string = "slides/") {
+  const files: Array<{ key: string; size: number | null; lastModified: string | null }> = [];
+  let continuationToken: string | undefined;
+
+  do {
+    const command = new ListObjectsV2Command({
+      Bucket: bucketName,
+      Prefix: prefix,
+      ContinuationToken: continuationToken,
+    });
+    const response = await s3Client.send(command);
+    for (const item of response.Contents ?? []) {
+      if (item.Key && item.Key.toLowerCase().endsWith(".pdf")) {
+        files.push({
+          key: item.Key,
+          size: typeof item.Size === "number" ? item.Size : null,
+          lastModified: item.LastModified ? item.LastModified.toISOString() : null,
+        });
+      }
+    }
+    continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+  } while (continuationToken);
+
+  return files;
 }
 
 /**

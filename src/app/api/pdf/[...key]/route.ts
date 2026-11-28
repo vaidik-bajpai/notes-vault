@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFileBuffer } from "@/lib/r2";
+import { requireAuth } from "@/lib/auth";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ key: string[] }> }
 ) {
+  const auth = await requireAuth();
+  if (auth.response) return auth.response;
+
   try {
     const { key } = await params;
     const fullKey = key.join("/");

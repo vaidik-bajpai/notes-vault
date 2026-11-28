@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFileViewUrl } from "@/lib/r2";
+import { requireAuth } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.response) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const key = searchParams.get("key");

@@ -24,6 +24,7 @@ export interface Note {
   original_file_name: string | null;
   file_size: number | null;
   extraction_status: "pending" | "processing" | "completed" | "failed" | "none";
+  content_in_r2?: boolean;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
